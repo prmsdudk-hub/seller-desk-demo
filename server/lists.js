@@ -127,9 +127,11 @@ export const KINDS = {
     prompt: named,
     savedKeyword: (d)=>d
 };
+const WORD_MAX = 100;
 const needWord = (d)=>{
     const w = String(d.word ?? '').trim();
     if (!w) throw new AppError('단어를 넣으세요');
+    if (w.length > WORD_MAX || String(d.to ?? '').length > WORD_MAX) throw new AppError(`단어는 ${WORD_MAX}자까지 넣을 수 있습니다`);
     if (![
         'word',
         'contains'

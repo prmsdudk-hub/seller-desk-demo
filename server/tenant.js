@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { openDb } from './db.js';
 import { makeVault } from './accounts.js';
 import { makeRunner } from './jobs.js';
-import { makeRoutes, ensureToken, newToken, imageEditor } from './api.js';
+import { makeRoutes, ensureToken, newToken, imageEditor, dropUnusedImages } from './api.js';
 import { translateNext } from './aiwork.js';
 import { purgeTrash } from './products.js';
 import { syncMail } from './mail.js';
@@ -80,7 +80,10 @@ export function openTenant({ dir, box, sealAll = false, adapters, version, wrapT
                         checkedAt: db.now()
                     }));
             },
-            trash: ()=>purgeTrash(db)
+            trash: ()=>purgeTrash(db),
+            images: ()=>{
+                if (imageLimit) dropUnusedImages(db, imageDir);
+            }
         }
     };
 }
@@ -88,7 +91,8 @@ const TICK = 5000, EVERY = {
     jobs: TICK,
     translate: TICK,
     mail: 60_000,
-    trash: 36e5
+    trash: 36e5,
+    images: 864e5
 };
 export function keepBeating(list) {
     const timers = Object.entries(EVERY).map(([what, ms])=>setInterval(()=>{

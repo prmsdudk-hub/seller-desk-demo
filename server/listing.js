@@ -56,7 +56,15 @@ const HOSTS_PHOTOS = [
     'smartstore',
     'cafe24'
 ];
-const needsUrls = (db, p, market)=>!HOSTS_PHOTOS.includes(market) && !db.get('setting', 'demo') && localPhotos(db, p);
+const photoBase = (db)=>db.get('setting', 'photos')?.base;
+const onWeb = (base, listing)=>JSON.parse(JSON.stringify(listing).replace(/(?<=["'=])\/images\/(?=[\w-]+\.(png|jpg|webp))/g, `${base}/`));
+export const sentPhotos = (db, listing)=>{
+    const base = photoBase(db);
+    return base ? [
+        ...new Set(JSON.stringify(listing).split(`${base}/`).slice(1).map((x)=>`/images/${x.match(/^[\w-]+\.\w+/)?.[0]}`))
+    ] : [];
+};
+const needsUrls = (db, p, market)=>!HOSTS_PHOTOS.includes(market) && !photoBase(db) && !db.get('setting', 'demo') && localPhotos(db, p);
 const URL_NEEDED = '사진의 인터넷 주소(내 PC에서 고친 사진은 스마트스토어와 카페24에만 올라갑니다)';
 const has = (v)=>v !== undefined && v !== null && v !== '';
 const siteKeys = (sites)=>sites ?? Object.keys(ESM_SITES);
@@ -222,8 +230,9 @@ export function buildListings(db, p, market, addressId, sites) {
         ]).find((o)=>!(o.saleOverride > 0) && (!(o.salePrice > 0) || o.profit < 0));
     if (bad) throw new AppError(bad.salePrice > 0 ? `[${bad.name}] 판매가 ${bad.salePrice.toLocaleString()}원이면 ${(-bad.profit).toLocaleString()}원 손해입니다. 할인율이나 마진을 고치거나 판매가를 직접 넣어 주세요` : `[${bad.name}] 판매가가 0원 이하입니다. 원가를 확인해 주세요`);
     const seller = db.get('setting', 'seller') ?? {}, address = addressId && db.get('address', addressId) || pickDefault(db.list('address').filter((a)=>!a.market || a.market === market));
+    const base = !HOSTS_PHOTOS.includes(market) && photoBase(db);
     return groups.map((group, gi)=>{
-        const l = listingOf(db, {
+        const made = listingOf(db, {
             p,
             group,
             gi,
@@ -232,7 +241,7 @@ export function buildListings(db, p, market, addressId, sites) {
             seller,
             address,
             market
-        });
+        }), l = base ? onWeb(base, made) : made;
         return market === 'esm' ? withSites(db, p, group, l, siteKeys(sites)) : l;
     });
 }

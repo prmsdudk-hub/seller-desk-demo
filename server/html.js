@@ -1,9 +1,9 @@
 import { AppError } from './db.js';
 import { webUrl } from './net.js';
-const MAX_HTML = 2_000_000, MAX_ROUNDS = 20, MAX_MISSES = 50;
+const MAX_HTML = 2_000_000, MAX_ROUNDS = 20, MAX_MISSES = 50, MISS_WORK = 5e6;
 const OK_TAGS = new Set('p div span br b strong i em u s strike h1 h2 h3 h4 h5 h6 ul ol li a img table thead tbody tr td th blockquote hr center font figure figcaption sup sub'.split(' '));
 const OK_ATTRS = new Set('href src alt style width height align colspan rowspan color size target'.split(' '));
-const OK_LINK = /^(https?:\/\/|\/\/|\/images\/)/i, BAD_STYLE = /url\s*\(|expression|position\s*:\s*fixed|&(?!quot;)/i;
+const OK_LINK = /^(https?:\/\/|\/\/|\/images\/)/i, BAD_STYLE = /url\s*\(|expression|\\|position\s*:\s*(fixed|absolute|sticky)|&(?!quot;)/i, HIDDEN_CHAR = /&(?!amp;)\w+;|&#/;
 const ATTR = /([^\s"'<>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g;
 const attrsOf = (text)=>[
         ...text.matchAll(ATTR)
@@ -13,7 +13,7 @@ const attrsOf = (text)=>[
         ]).filter(([k, v])=>OK_ATTRS.has(k) && !([
             'href',
             'src'
-        ].includes(k) && !OK_LINK.test(v)) && !(k === 'src' && /^(https?:)?\/\//i.test(v) && !webUrl(v.replace(/^\/\//, 'https://').replace(/&amp;/g, '&'))) && !(k === 'style' && BAD_STYLE.test(v))).map(([k, v])=>` ${k}="${v.replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`).join('');
+        ].includes(k) && (!OK_LINK.test(v) || HIDDEN_CHAR.test(v))) && !(k === 'src' && /^(https?:)?\/\//i.test(v) && !webUrl(v.replace(/^\/\//, 'https://').replace(/&amp;/g, '&'))) && !(k === 'style' && BAD_STYLE.test(v))).map(([k, v])=>` ${k}="${v.replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`).join('');
 function dropGone(html) {
     const open = /<(script|style|iframe|object|embed|template|noscript|svg|math)\b/gi, none = new Set();
     let out = '', at = 0;
@@ -43,6 +43,7 @@ function tagEnd(s, from) {
 }
 function strip(html) {
     const s = dropGone(html), name = /<(\/?)([a-z][\w-]*)/iy;
+    const allowed = Math.min(MAX_MISSES, Math.max(3, MISS_WORK / s.length));
     let out = '', at = 0, misses = 0, comments = true;
     for(let i; (i = s.indexOf('<', at)) >= 0;){
         out += s.slice(at, i);
@@ -55,7 +56,7 @@ function strip(html) {
             comments = false;
         }
         name.lastIndex = i;
-        const m = misses < MAX_MISSES ? name.exec(s) : null, end = m ? tagEnd(s, name.lastIndex) : -1;
+        const m = misses < allowed ? name.exec(s) : null, end = m ? tagEnd(s, name.lastIndex) : -1;
         if (end < 0) {
             if (m) misses++;
             out += '&lt;';

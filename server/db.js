@@ -62,6 +62,11 @@ export function openDb(path, now = ()=>new Date().toISOString(), box = null) {
                 ...fallback,
                 ...store.get(kind, 'main') ?? {}
             }),
+        kinds: ()=>db.prepare('SELECT DISTINCT kind FROM docs').all().map((r)=>r.kind),
+        size () {
+            const n = (name)=>Object.values(db.prepare(`PRAGMA ${name}`).get())[0];
+            return (n('page_count') - n('freelist_count')) * n('page_size');
+        },
         close: ()=>db.close()
     };
     return store;

@@ -114,9 +114,11 @@ function checkItem(it) {
 export const byDefault = (list, id)=>list.find((x)=>x.id === id) ?? list.find((x)=>x.isDefault) ?? list[0] ?? null;
 const inBannedCategory = (db, path, source)=>path && db.list('banCategory').find((c)=>(!c.sources || c.sources.includes(source)) && (path === c.path || c.sub !== false && path.startsWith(c.path + ' >')));
 export const minOption = (options)=>options.filter((o)=>!o.excluded).reduce((m, o)=>!m || o.price < m.price ? o : m, null);
+const MAX_ITEMS = 200, MAX_DETAIL = 4e6;
 export function importItems(db, { groupId, source, items }) {
     if (!SOURCES[source]) throw new AppError('모르는 소싱처입니다');
     if (!Array.isArray(items) || !items.length) throw new AppError('담을 상품이 없습니다');
+    if (items.length > MAX_ITEMS || items.reduce((n, i)=>n + String(i?.detailHtml ?? '').length, 0) > MAX_DETAIL) throw new AppError(`한 번에 ${MAX_ITEMS}개까지, 상세 글은 합쳐 400만 자까지 담을 수 있습니다`, 413);
     const run = groupId ? db.get('resync', groupId) : null;
     if (run) return db.tx(()=>items.map((raw)=>refresh(db, run, raw)));
     const group = groupId ? db.get('group', groupId) : null;
@@ -298,6 +300,23 @@ function rowMatch(rows, raw) {
     const byId = raw?.rowId && rows.some((row)=>row.id === raw.rowId);
     return (row)=>byId ? row.id === raw.rowId : raw?.url && row.url === raw.url || row.sourceId && row.sourceId === String(raw?.sourceId);
 }
+export function failRow(db, { groupId, rowId, reason }) {
+    const g = db.get('group', groupId), row = g?.rows.find((r)=>r.id === rowId), r = {
+        status: 'fail',
+        reason: String(reason ?? '읽지 못했습니다').slice(0, 300)
+    };
+    if (row) db.put('collectLog', {
+        groupId: g.id,
+        groupName: g.name,
+        source: g.source,
+        sourceId: row.sourceId,
+        name: row.name,
+        ...r
+    });
+    markRow(db, groupId, {
+        rowId
+    }, r);
+}
 export function markRow(db, groupId, raw, r) {
     const kind = db.get('group', groupId) ? 'group' : 'resync', g = db.get(kind, groupId);
     if (!g) return;
@@ -475,6 +494,7 @@ export function search(db, q = {}) {
     };
 }
 export const localDay = (iso)=>iso ? new Date(iso).toLocaleDateString('sv-SE') : '';
+const SHORT = 200, URL_MAX = 2000, DETAIL_MAX = 4e6, idOrNull = (v)=>v ? String(v).slice(0, SHORT) : null;
 const EDITABLE = {
     name: (v)=>{
         const n = W.tidy(v);
@@ -483,13 +503,16 @@ const EDITABLE = {
         return n;
     },
     images: cleanImages,
-    detailHtml: cleanHtml,
-    category: W.tidy,
+    detailHtml: (v)=>{
+        if (String(v ?? '').length > DETAIL_MAX) throw new AppError('상세페이지가 너무 깁니다');
+        return cleanHtml(v);
+    },
+    category: (v)=>W.tidy(v).slice(0, SHORT),
     memo: (v)=>String(v ?? '').slice(0, 1000),
     shipOverride: (v)=>optionalMoney(v, '배송비'),
-    marginTplId: (v)=>v || null,
-    shipPolicyId: (v)=>v || null,
-    groupId: (v)=>v || null,
+    marginTplId: idOrNull,
+    shipPolicyId: idOrNull,
+    groupId: idOrNull,
     tagsSmart: (v)=>tags(v, 10),
     tagsCoupang: (v)=>tags(v, 20),
     notice: (v)=>Object.fromEntries(Object.entries(v ?? {}).map(([k, x])=>[
@@ -504,7 +527,7 @@ const EDITABLE = {
     customUrl: (v)=>{
         if (!v) return '';
         const u = webUrl(v);
-        if (!u) throw new AppError('주소가 올바르지 않습니다');
+        if (!u || u.length > URL_MAX) throw new AppError('주소가 올바르지 않습니다');
         return u;
     },
     options: (v)=>{

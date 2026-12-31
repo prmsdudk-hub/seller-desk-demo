@@ -83,7 +83,7 @@ export const createHmac = ()=>({
         },
         digest: ()=>'demo'
     });
-export const readdirSync = no('폴더 읽기'), statSync = no('파일 크기'), createHash = no('섞기'), timingSafeEqual = no('토큰 확인'), connect = no('메일 연결'), createServer = no('서버');
+export const readdirSync = no('폴더 읽기'), statSync = no('파일 크기'), rmSync = no('파일 지우기'), createHash = no('섞기'), timingSafeEqual = no('토큰 확인'), connect = no('메일 연결'), createServer = no('서버');
 export const files = new Map();
 export const join = (...p)=>p.join('/').replace(/\/+/g, '/');
 export const hooks = {
@@ -434,6 +434,13 @@ export class DatabaseSync {
                         changes
                     };
                 }
+            },
+            'SELECT DISTINCT kind': {
+                all: ()=>[
+                        ...this.#kinds
+                    ].filter(([, rows])=>rows.size).map(([kind])=>({
+                            kind
+                        }))
             },
             'SELECT COUNT(*)': {
                 get: (kind)=>({

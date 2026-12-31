@@ -83,10 +83,10 @@ export async function pc(page) {
         const [c, k] = await Promise.all([
             get('/api/connection'),
             get('/api/keys')
-        ]), on = c.extensionSeenAt && Date.now() - Date.parse(c.extensionSeenAt) < FRESH, shown = h('input.grow', {
+        ]), on = c.extensionSeenAt && Date.now() - Date.parse(c.extensionSeenAt) < FRESH, code = `${location.origin}#${c.token}`, shown = h('input.grow', {
             type: 'password',
             readonly: true,
-            value: c.token,
+            value: code,
             autocomplete: 'off',
             'aria-label': '연결 토큰'
         });
@@ -99,10 +99,13 @@ export async function pc(page) {
             class: on ? 'g' : 'r'
         }, on ? '연결됨' : '연결 안 됨'), h('p', '타오바오·아마존·알리익스프레스 상품을 내 크롬으로 읽어 상품 관리에 담습니다. 따로 설치하는 PC 프로그램은 없습니다.'), h('ol', {
             style: 'margin:0;padding-left:20px'
-        }, h('li', '크롬 주소창에 ', h('code', 'chrome://extensions'), ' 를 넣고 엽니다.'), h('li', '오른쪽 위 [개발자 모드]를 켭니다.'), h('li', '[압축해제된 확장 프로그램을 로드합니다]를 누르고 이 앱 폴더 안의 ', h('b', 'extension'), ' 폴더를 고릅니다.'), h('li', '확장 아이콘을 누르고 아래 연결 토큰을 붙여 넣습니다.')), h('div.row', h('span.lab', '연결 토큰'), shown, btn('보기', ()=>{
+        }, h('li', '크롬 주소창에 ', h('code', 'chrome://extensions'), ' 를 넣고 엽니다.'), h('li', '오른쪽 위 [개발자 모드]를 켭니다.'), isSite() ? h('li', me.demo ? '확장 파일을 받아' : h('a', {
+            href: '/api/extension',
+            download: ''
+        }, '확장 파일 받기'), ' 압축을 풀고, [압축해제된 확장 프로그램을 로드합니다]에서 그 폴더를 고릅니다.') : h('li', '[압축해제된 확장 프로그램을 로드합니다]를 누르고 이 앱 폴더 안의 ', h('b', 'extension'), ' 폴더를 고릅니다.'), h('li', '확장 아이콘을 누르고 아래 연결 토큰을 붙여 넣습니다.')), h('div.row', h('span.lab', '연결 토큰'), shown, btn('보기', ()=>{
             shown.type = shown.type === 'password' ? 'text' : 'password';
         }), btn('복사', async ()=>{
-            await navigator.clipboard.writeText(c.token);
+            await navigator.clipboard.writeText(code);
             toast('✓ 복사했습니다');
         }, 'primary', {
             ic: 'copy'

@@ -51,7 +51,7 @@ export function safeHtml(html) {
         ])if (!OK_ATTRS.has(a.name) || [
             'href',
             'src'
-        ].includes(a.name) && !/^(https?:|\/images\/|\/\/)/i.test(a.value.trim()) || a.name === 'style' && /url\s*\(|expression|position\s*:\s*fixed/i.test(a.value)) el.removeAttribute(a.name);
+        ].includes(a.name) && !/^(https?:|\/images\/|\/\/)/i.test(a.value.trim()) || a.name === 'style' && /url\s*\(|expression|\\|position\s*:\s*(fixed|absolute|sticky)/i.test(a.value)) el.removeAttribute(a.name);
         if (!OK_TAGS.has(el.tagName)) el.replaceWith(...el.childNodes);
     }
     return doc.body.innerHTML;

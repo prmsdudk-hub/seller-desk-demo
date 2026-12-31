@@ -1197,7 +1197,7 @@ function removeModal(ctx) {
 async function uploadModal(ctx) {
     const ids = ctx.chosen(), accounts = await needAccount(), on = new Map();
     if (!accounts) return;
-    let mode = 'all';
+    let mode = 'all', hidden = false;
     const list = h('div.col');
     const counts = ()=>{
         const l = accounts.filter((a)=>on.has(a.id));
@@ -1252,6 +1252,9 @@ async function uploadModal(ctx) {
                 tools.hidden = v !== 'split';
                 draw();
             }),
+            check('손님에게 안 보이게 올리기 (전시 중지 · 스마트스토어만)', false, (v)=>{
+                hidden = v;
+            }),
             h('div.note', '이미 올렸거나 올리는 중인 상품은 자동으로 빠집니다. 하루 한도를 넘으면 다음 날 이어서 올리고, 같은 이유로 3번 막히면 그 계정만 멈춥니다.')
         ],
         actions: [
@@ -1269,6 +1272,7 @@ async function uploadModal(ctx) {
                         type: 'upload',
                         ids,
                         mode,
+                        hidden,
                         accounts: picked.map((a)=>({
                                 id: a.id,
                                 count: mode === 'split' ? on.get(a.id) : undefined

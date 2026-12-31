@@ -1,5 +1,5 @@
 import { AppError } from './db.js';
-import { buildListings, missing } from './listing.js';
+import { buildListings, missing, sentPhotos } from './listing.js';
 import { moveToTrash } from './products.js';
 const SAME_REASON_STOP = 3, OPEN = [
     'queued',
@@ -23,13 +23,14 @@ export function split(ids, accounts) {
     };
 }
 const unsureOf = (db, ok)=>new Set(db.list('job').filter((j)=>ok(j)).flatMap((j)=>j.items.filter((i)=>i.status === 'unknown').map((i)=>i.productId)));
-export function createJobs(db, { type, ids, accounts, mode = 'all', thenTrash = false, ban = false }) {
+export function createJobs(db, { type, ids, accounts, mode = 'all', thenTrash = false, ban = false, hidden = false }) {
     const accs = (accounts ?? []).map((a)=>({
             ...a,
             doc: db.get('account', a.id)
         }));
     if (!accs.length) throw new AppError('마켓 계정을 고르세요');
     if (accs.some((a)=>!a.doc)) throw new AppError('없는 마켓 계정입니다');
+    if (hidden && (type !== 'upload' || accs.some((a)=>a.doc.market !== 'smartstore'))) throw new AppError('전시 중지로 올리기는 스마트스토어에만 됩니다');
     const products = [
         ...new Set(ids)
     ].map((id)=>db.get('product', id)).filter(Boolean), busy = new Set(db.list('job').flatMap((j)=>inFlight(j).map((i)=>j.accountId + i.productId)));
@@ -62,6 +63,7 @@ export function createJobs(db, { type, ids, accounts, mode = 'all', thenTrash = 
             status: 'queued',
             thenTrash,
             ban,
+            hidden: Boolean(hidden),
             splitMarkets,
             items: plan[a.id].map((productId)=>({
                     productId,
@@ -88,7 +90,10 @@ export function settleItem(db, jobId, { productId, marketProductId }) {
             const p = db.get('product', productId);
             if (!p) throw new AppError('지워진 상품입니다');
             const done = doneCodes(p, acc), [l, ...rest] = buildListings(db, p, acc.market, acc.addressId, acc.sites).filter((x)=>!done.has(x.sellerCode));
-            if (l) saveEntry(db, p.id, acc, entryOf(db, acc, l, {
+            if (l) saveEntry(db, p.id, acc, entryOf(db, acc, {
+                ...l,
+                hidden: j.hidden
+            }, {
                 marketProductId: no
             }));
             left = rest;
@@ -130,6 +135,10 @@ const entryOf = (db, acc, l, r)=>({
         salePrice: l.salePrice,
         sellerCode: l.sellerCode,
         optionIds: l.options.map((o)=>o.id),
+        photos: sentPhotos(db, l),
+        ...l.hidden && {
+            hidden: true
+        },
         ...r.entry
     });
 const tell = (db, p, acc, r)=>{
@@ -154,13 +163,19 @@ const nextMidnight = (now)=>{
     return d.toISOString();
 };
 const ACTS = {
-    async upload (ctx, api, db, p, acc) {
+    async upload (ctx, api, db, p, acc, { hidden = false } = {}) {
         const done = doneCodes(p, acc);
         for (const l of prepare(db, p, acc).filter((x)=>!done.has(x.sellerCode))){
-            const r = await api.upload(ctx, l).catch((e)=>{
+            const r = await api.upload(ctx, {
+                ...l,
+                hidden
+            }).catch((e)=>{
                 throw e.retryable ? new Unsure(`${e.message} — 마켓에서 올라갔는지 확인한 뒤 업로드 현황 → [자세히]에서 결과를 눌러 주세요`) : e;
             });
-            saveEntry(db, p.id, acc, entryOf(db, acc, l, r));
+            saveEntry(db, p.id, acc, entryOf(db, acc, {
+                ...l,
+                hidden
+            }, r));
             tell(db, p, acc, r);
         }
     },
@@ -168,7 +183,15 @@ const ACTS = {
         const listings = buildListings(db, p, acc.market, acc.addressId, acc.sites), entries = entriesOf(p, acc);
         if (listings.length !== entries.length) throw new AppError('분리 등록 개수가 달라졌습니다. [삭제 후 재등록]을 써 주세요');
         for (const [i, e] of entries.entries()){
-            const now = listings[i].options.map((o)=>o.id);
+            const now = listings[i].options.map((o)=>o.id), photos = sentPhotos(db, listings[i]);
+            setIds(db, p, acc, e, {
+                photos: [
+                    ...new Set([
+                        ...e.photos ?? [],
+                        ...photos
+                    ])
+                ]
+            });
             if (e.optionIds) setIds(db, p, acc, e, {
                 optionIds: e.optionIds.filter((id)=>now.includes(id))
             });
@@ -177,6 +200,7 @@ const ACTS = {
             setIds(db, p, acc, e, {
                 salePrice: listings[i].salePrice,
                 optionIds: now,
+                photos,
                 ...r?.entry
             });
         }
@@ -193,10 +217,13 @@ const ACTS = {
     },
     async replace (ctx, api, db, p, acc) {
         prepare(db, p, acc);
+        const hidden = entriesOf(p, acc).some((e)=>e.hidden);
         await ACTS.remove(ctx, api, db, p, acc, {});
         const now = db.get('product', p.id);
         if (!now) throw new AppError('지워진 상품입니다');
-        await ACTS.upload(ctx, api, db, now, acc);
+        await ACTS.upload(ctx, api, db, now, acc, {
+            hidden
+        });
     }
 };
 const log = (db, p, text)=>[

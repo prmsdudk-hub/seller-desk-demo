@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readdirSync, statSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { route } from './http.js';
@@ -181,6 +181,15 @@ const sizeOf = (dir)=>{
     if (!used.has(dir)) used.set(dir, readdirSync(dir).reduce((n, name)=>n + statSync(join(dir, name)).size, 0));
     return used.get(dir);
 };
+export function dropUnusedImages(db, dir, now = Date.now()) {
+    if (!existsSync(dir)) return 0;
+    const inUse = new Set();
+    for (const k of db.kinds())for (const d of db.list(k))for (const u of JSON.stringify(d).match(/\/images\/[\w-]+\.\w+/g) ?? [])inUse.add(u.slice(8));
+    const old = readdirSync(dir).filter((name)=>!inUse.has(name) && statSync(join(dir, name)).mtimeMs < now - 864e5);
+    old.forEach((name)=>rmSync(join(dir, name)));
+    used.delete(dir);
+    return old.length;
+}
 export function saveImage(dir, buf, limit = Infinity) {
     const ext = Buffer.isBuffer(buf) && MAGIC.find(([, m])=>m.every((b, i)=>buf[i] === b))?.[0];
     if (!ext) throw new AppError('PNG·JPG·WEBP 사진만 넣을 수 있습니다');
@@ -290,12 +299,7 @@ function collectRoutes({ db, version }) {
                 results: P.importItems(db, body)
             })),
         route('POST', '/api/collect/row-fail', ({ body })=>{
-            P.markRow(db, body.groupId, {
-                rowId: body.rowId
-            }, {
-                status: 'fail',
-                reason: String(body.reason ?? '읽지 못했습니다').slice(0, 300)
-            });
+            P.failRow(db, body);
             return {
                 ok: true
             };

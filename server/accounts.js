@@ -61,6 +61,7 @@ function keepSeller(db, api, old, was, next) {
     const { what, busy } = usedBy(db, old);
     if (what || busy) throw new AppError(`이 계정에 기록이 있어(${what || '하는 중인 작업'}) 판매자 ID 나 쇼핑몰을 바꾸거나 뺄 수 없습니다. 다른 판매자 ID 는 [계정 추가]로 넣으세요`);
 }
+const MAX_ACCOUNTS = 50;
 export function makeVault(db, box) {
     function sealFields(fields, old = {}, input = {}) {
         const out = {};
@@ -84,6 +85,7 @@ export function makeVault(db, box) {
         const api = adapters[input.market], old = input.id ? db.get('account', input.id) : null;
         if (input.id && !old) throw notFound('마켓 계정', input.id);
         if (!api) throw new AppError('이 마켓은 아직 연결할 수 없습니다');
+        if (!old && db.count('account') >= MAX_ACCOUNTS) throw new AppError(`마켓 계정은 ${MAX_ACCOUNTS}개까지 넣을 수 있습니다`);
         if (old && old.market !== input.market) throw new AppError('마켓은 바꿀 수 없습니다. 새로 추가하세요');
         if (!String(input.label ?? '').trim()) throw new AppError('마켓 표시명을 넣으세요');
         const was = openAll(old?.sealed), sealed = sealFields(api.fields, old?.sealed, input.values), now = openAll(sealed), lack = api.fields.filter(({ key: name, required })=>required && !sealed[name]);

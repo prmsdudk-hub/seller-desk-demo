@@ -21,7 +21,7 @@ const colName = (i)=>{
 const colIndex = (r)=>[
         ...r.replace(/\d/g, '')
     ].reduce((n, c)=>n * 26 + c.charCodeAt(0) - 64, 0) - 1;
-function zip(files) {
+export function zip(files) {
     const parts = [], dir = [];
     let at = 0;
     for (const [name, text] of files){
@@ -148,10 +148,10 @@ export function readXlsx(buf) {
         ...parts(f['xl/sharedStrings.xml'] ?? '', 'si')
     ].map(([, si])=>texts(si ?? '')));
 }
-const LAST_COL = 16383, MAX_CELLS = 1_000_000;
+const LAST_COL = 16383, MAX_CELLS = 1_000_000, MAX_TEXT = 20_000_000;
 export function rowsOf(sheet, shared) {
     const rows = [];
-    let cells = 0;
+    let cells = 0, text = 0;
     for (const [, body] of parts(sheet, 'row')){
         const row = [];
         for (const [attrs, inner] of parts(body ?? '', 'c')){
@@ -161,6 +161,7 @@ export function rowsOf(sheet, shared) {
             const val = type === 's' ? shared[+v] : type === 'inlineStr' ? texts(inner ?? '') : v === undefined ? '' : type === 'str' ? un(v) : Number.isFinite(+v) ? +v : un(v);
             const at = ref ? colIndex(ref[1]) : row.length;
             if (at > LAST_COL) throw new Error('엑셀 칸 번호가 올바르지 않습니다');
+            if ((text += String(val ?? '').length) > MAX_TEXT) throw new Error('엑셀 글자가 너무 많습니다. 나눠서 올려 주세요');
             row[at] = val;
         }
         if ((cells += row.length + 1) > MAX_CELLS) throw new Error('엑셀 칸이 너무 많습니다. 나눠서 올려 주세요');
