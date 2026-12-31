@@ -111,29 +111,60 @@ function unzip(buf) {
     }
     return out;
 }
+function* parts(xml, tag) {
+    const open = `<${tag}`, close = `</${tag}>`;
+    for(let i = 0; (i = xml.indexOf(open, i)) >= 0;){
+        const from = i + open.length;
+        if (!/[\s>/]/.test(xml[from] ?? '')) {
+            i = from;
+            continue;
+        }
+        const end = xml.indexOf('>', from);
+        if (end < 0) return;
+        if (xml[end - 1] === '/') {
+            yield [
+                xml.slice(from, end - 1),
+                undefined
+            ];
+            i = end + 1;
+            continue;
+        }
+        const shut = xml.indexOf(close, end + 1);
+        if (shut < 0) return;
+        yield [
+            xml.slice(from, end),
+            xml.slice(end + 1, shut)
+        ];
+        i = shut + close.length;
+    }
+}
 const texts = (s)=>[
-        ...s.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)
-    ].map((m)=>un(m[1])).join('');
+        ...parts(s, 't')
+    ].map(([, t])=>un(t ?? '')).join('');
 export function readXlsx(buf) {
     const f = unzip(buf), sheet = f['xl/worksheets/sheet1.xml'];
     if (!sheet) throw new Error('엑셀에서 첫 시트를 찾지 못했습니다');
     return rowsOf(sheet, [
-        ...(f['xl/sharedStrings.xml'] ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)
-    ].map((m)=>texts(m[1])));
+        ...parts(f['xl/sharedStrings.xml'] ?? '', 'si')
+    ].map(([, si])=>texts(si ?? '')));
 }
-const LAST_COL = 16383;
+const LAST_COL = 16383, MAX_CELLS = 1_000_000;
 export function rowsOf(sheet, shared) {
-    return [
-        ...sheet.matchAll(/<row[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)
-    ].map((m)=>{
+    const rows = [];
+    let cells = 0;
+    for (const [, body] of parts(sheet, 'row')){
         const row = [];
-        for (const [, attrs, inner] of (m[1] ?? '').matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
-            const ref = attrs.match(/r="([A-Z]+)\d+"/), type = attrs.match(/t="(\w+)"/)?.[1], v = inner?.match(/<v>([\s\S]*?)<\/v>/)?.[1];
+        for (const [attrs, inner] of parts(body ?? '', 'c')){
+            const ref = attrs.match(/r="([A-Z]{1,9})\d+"/), type = attrs.match(/t="(\w+)"/)?.[1], v = [
+                ...parts(inner ?? '', 'v')
+            ][0]?.[1];
             const val = type === 's' ? shared[+v] : type === 'inlineStr' ? texts(inner ?? '') : v === undefined ? '' : type === 'str' ? un(v) : Number.isFinite(+v) ? +v : un(v);
             const at = ref ? colIndex(ref[1]) : row.length;
             if (at > LAST_COL) throw new Error('엑셀 칸 번호가 올바르지 않습니다');
             row[at] = val;
         }
-        return Array.from(row, (v)=>v ?? '');
-    });
+        if ((cells += row.length + 1) > MAX_CELLS) throw new Error('엑셀 칸이 너무 많습니다. 나눠서 올려 주세요');
+        rows.push(Array.from(row, (v)=>v ?? ''));
+    }
+    return rows;
 }

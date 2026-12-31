@@ -448,6 +448,7 @@ export async function act(db, { action, ids, params = {} }, env) {
     }
     return out;
 }
+const MAX_MESSAGE = 2000;
 const VARS = {
     수취인: (o)=>o.recipient?.name,
     구매자: (o)=>o.buyer?.name,
@@ -458,6 +459,7 @@ const VARS = {
     송장번호: (o)=>o.tracking
 };
 export function messages(orders, { text, to }, sent) {
+    if (String(text ?? '').length > MAX_MESSAGE) throw new AppError(`문자는 ${MAX_MESSAGE}자까지입니다`);
     const out = [];
     for (const o of orders){
         const nums = [
@@ -469,7 +471,7 @@ export function messages(orders, { text, to }, sent) {
         for (const n of nums)if (!sent.has(`${o.id}|${n}`)) out.push({
             orderId: o.id,
             to: n,
-            text: text.replace(/#\{(.+?)\}/g, (m, k)=>VARS[k] ? VARS[k](o) ?? '' : m)
+            text: text.replace(/#\{([^{}]{1,20})\}/g, (m, k)=>VARS[k] ? VARS[k](o) ?? '' : m)
         });
     }
     return out;

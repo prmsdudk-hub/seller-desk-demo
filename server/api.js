@@ -1,8 +1,9 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { route } from './http.js';
 import { AppError, notFound } from './db.js';
+import { readSome } from './net.js';
 import * as P from './products.js';
 import * as G from './groups.js';
 import * as L from './lists.js';
@@ -31,16 +32,17 @@ const SETTINGS = [
     'notice',
     'productView'
 ];
-const IMAGE_MAX = 15e6;
+const IMAGE_MAX = 15e6, MAIL_TRIES = 8, MAIL_WINDOW = 15 * 60_000;
 const must = (db, kind, id, label)=>db.get(kind, id) ?? (()=>{
         throw notFound(label, id);
     })();
 const many = (v)=>v ? String(v).split(',').filter(Boolean) : [];
-export function ensureToken(db) {
-    if (!db.get('setting', 'token')) db.put('setting', {
+export const newToken = (db)=>db.put('setting', {
         id: 'token',
         value: randomBytes(24).toString('base64url')
     });
+export function ensureToken(db) {
+    if (!db.get('setting', 'token')) newToken(db);
     return ()=>db.get('setting', 'token').value;
 }
 export function makeRoutes(env) {
@@ -55,7 +57,7 @@ export function makeRoutes(env) {
         ...mailRoutes(env)
     ];
 }
-function productRoutes({ db, vault, imageDir, fetch: f }) {
+function productRoutes({ db, vault, imageDir, imageLimit, fetch: f }) {
     const get = (id)=>must(db, 'product', id, '상품');
     return [
         route('GET', '/api/products', ({ query: q })=>P.search(db, {
@@ -94,6 +96,7 @@ function productRoutes({ db, vault, imageDir, fetch: f }) {
                 db,
                 vault,
                 imageDir,
+                imageLimit,
                 f
             }, get(id), what, body)),
         route('GET', '/api/trash', ()=>db.list('trash').map(({ detailHtml, original, history, ...t })=>t).reverse()),
@@ -105,7 +108,7 @@ function productRoutes({ db, vault, imageDir, fetch: f }) {
             })),
         route('GET', '/api/image', ({ query })=>fetchImage(query.u, f)),
         route('POST', '/api/images', ({ body })=>({
-                url: saveImage(imageDir, body)
+                url: saveImage(imageDir, body, imageLimit)
             }))
     ];
 }
@@ -138,10 +141,10 @@ async function fetchImage(u, f = fetch) {
     });
     const type = (res.headers.get('content-type') ?? '').split(';')[0];
     if (!res.ok || !/^image\/(png|jpeg|webp|gif)$/.test(type) || Number(res.headers.get('content-length')) > IMAGE_MAX) throw new AppError('사진 파일이 아닙니다', 502);
-    const file = Buffer.from(await res.arrayBuffer());
-    if (file.length > IMAGE_MAX) throw new AppError('사진이 너무 큽니다', 502);
     return {
-        file,
+        file: await readSome(res, IMAGE_MAX).catch(()=>{
+            throw new AppError('사진이 너무 크거나 받다가 끊겼습니다', 502);
+        }),
         type
     };
 }
@@ -173,13 +176,23 @@ const MAGIC = [
         ]
     ]
 ];
-export function saveImage(dir, buf) {
+const used = new Map();
+const sizeOf = (dir)=>{
+    if (!used.has(dir)) used.set(dir, readdirSync(dir).reduce((n, name)=>n + statSync(join(dir, name)).size, 0));
+    return used.get(dir);
+};
+export function saveImage(dir, buf, limit = Infinity) {
     const ext = Buffer.isBuffer(buf) && MAGIC.find(([, m])=>m.every((b, i)=>buf[i] === b))?.[0];
     if (!ext) throw new AppError('PNG·JPG·WEBP 사진만 넣을 수 있습니다');
     if (buf.length > IMAGE_MAX) throw new AppError('사진이 너무 큽니다(15MB까지)');
     mkdirSync(dir, {
         recursive: true
     });
+    if (limit < Infinity) {
+        const total = sizeOf(dir) + buf.length;
+        if (total > limit) throw new AppError('사진 저장 공간을 다 썼습니다', 413);
+        used.set(dir, total);
+    }
     const name = `${randomUUID()}.${ext}`;
     writeFileSync(join(dir, name), buf);
     return `/images/${name}`;
@@ -189,11 +202,11 @@ const needPrompt = (v)=>{
     if (!String(v ?? '').trim()) throw new AppError('부탁할 말을 적으세요');
     return String(v);
 };
-export const imageEditor = ({ vault, imageDir, f = fetch })=>async (src, prompt = TRANSLATE)=>{
+export const imageEditor = ({ vault, imageDir, imageLimit, f = fetch })=>async (src, prompt = TRANSLATE)=>{
         const { file, type } = await fetchImage(src, f);
-        return saveImage(imageDir, await AI.editImage(vault.keys(), file, type, prompt, f));
+        return saveImage(imageDir, await AI.editImage(vault.keys(), file, type, prompt, f), imageLimit);
     };
-async function productAi({ db, vault, imageDir, f }, p, what, body) {
+async function productAi({ db, vault, imageDir, imageLimit, f }, p, what, body) {
     const keys = vault.keys();
     if (what === 'translate') {
         P.editProduct(db, p.id, await AI.translate(keys, p, f), 'ai', 'AI 번역');
@@ -482,7 +495,7 @@ function orderRoutes({ db, vault, adapters, fetch: f }) {
         route('POST', '/api/orders/message-preview', ({ body })=>({
                 messages: O.messages(pick(body.ids), body, sentSet(db, body))
             })),
-        route('POST', '/api/orders/message', ({ body })=>O.alone('sms', async ()=>{
+        route('POST', '/api/orders/message', ({ body })=>O.alone(db, async ()=>{
                 if (!String(body.text ?? '').trim()) throw new AppError('보낼 글을 적으세요');
                 const list = O.messages(pick(body.ids), body, sentSet(db, body));
                 if (!list.length) throw new AppError('보낼 사람이 없습니다(이미 보냈거나 번호가 없습니다)');
@@ -614,6 +627,15 @@ function scoutRoutes({ db, vault, fetch: f }) {
     ];
 }
 function mailRoutes({ db, vault }) {
+    let tries = [];
+    const slow = ()=>{
+        const now = Date.now();
+        tries = [
+            ...tries.filter((t)=>t > now - MAIL_WINDOW),
+            now
+        ];
+        if (tries.length > MAIL_TRIES) throw new AppError('메일 연결을 여러 번 시도했습니다. 15분 뒤 다시 해 주세요', 429);
+    };
     const acc = (id)=>must(db, 'mailAccount', id, '메일'), show = ({ sealed, ...m })=>m;
     const sync = async (m)=>{
         try {
@@ -637,6 +659,7 @@ function mailRoutes({ db, vault }) {
     return [
         route('GET', '/api/mail/accounts', ()=>db.list('mailAccount').map(show)),
         route('POST', '/api/mail/accounts', async ({ body })=>{
+            slow();
             const before = db.list('mailAccount').find((x)=>x.email === body.email), m = vault.saveMail(body);
             try {
                 await testMail(vault.openMail(m));

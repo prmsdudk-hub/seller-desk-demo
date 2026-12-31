@@ -58,7 +58,7 @@ export class Buffer extends Uint8Array {
 }
 globalThis.Buffer ??= Buffer;
 const no = (name)=>()=>{
-        throw new Error(`구경용에는 없는 기능입니다: ${name}`);
+        throw new Error(`연습용에는 없는 기능입니다: ${name}`);
     };
 export const randomBytes = (n)=>crypto.getRandomValues(Buffer.alloc(n));
 export const randomUUID = ()=>{
@@ -83,7 +83,7 @@ export const createHmac = ()=>({
         },
         digest: ()=>'demo'
     });
-export const createHash = no('섞기'), timingSafeEqual = no('토큰 확인'), connect = no('메일 연결'), createServer = no('서버');
+export const readdirSync = no('폴더 읽기'), statSync = no('파일 크기'), createHash = no('섞기'), timingSafeEqual = no('토큰 확인'), connect = no('메일 연결'), createServer = no('서버');
 export const files = new Map();
 export const join = (...p)=>p.join('/').replace(/\/+/g, '/');
 export const hooks = {

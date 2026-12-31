@@ -556,6 +556,10 @@ function extension(db) {
             }
         ]
     });
+    const [first] = db.list('category');
+    if (first) db.list('product').filter((x)=>!x.category).forEach((x)=>db.patch('product', x.id, {
+            category: first.path
+        }));
 }
 setInterval(async ()=>{
     const me = nowMember();

@@ -57,7 +57,7 @@ export async function sendFile(roots, path, res) {
     }).end(data);
 }
 export function sendResult(r, res) {
-    if (!r?.file) return res.writeHead(200, {
+    if (!Buffer.isBuffer(r?.file)) return res.writeHead(200, {
         ...HEADERS,
         'content-type': JSON_TYPE
     }).end(JSON.stringify(r ?? {

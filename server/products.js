@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { AppError, notFound } from './db.js';
-import { isInside } from './net.js';
+import { webUrl } from './net.js';
+import { cleanHtml } from './html.js';
 import { MARKETS, DEFAULT_MARGIN_TEMPLATE, priceFor, costKrw, pick, shownList } from '../core/price.js';
 import * as W from '../core/words.js';
 import { findCheapOptions } from '../core/options.js';
@@ -27,6 +28,7 @@ const CURRENCIES = [
     'KRW'
 ];
 const CODE_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+export { webUrl, cleanHtml };
 export const newCode = ()=>'SD' + Array.from({
         length: 10
     }, ()=>CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
@@ -63,38 +65,6 @@ export const newGroup = (g)=>({
         rows: [],
         ...g
     });
-const VIDEO = /<iframe\b[^>]*?\bsrc\s*=\s*"https:\/\/(www\.youtube\.com\/embed|player\.vimeo\.com\/video)\/([\w-]+)[^"]*"[^>]*>\s*<\/iframe>/gi;
-const OK_TAGS = new Set('p div span br b strong i em u s strike h1 h2 h3 h4 h5 h6 ul ol li a img table thead tbody tr td th blockquote hr center font figure figcaption sup sub'.split(' '));
-const OK_ATTRS = new Set('href src alt style width height align colspan rowspan color size target'.split(' '));
-const OK_LINK = /^(https?:\/\/|\/\/|\/images\/)/i, BAD_STYLE = /url\s*\(|expression|position\s*:\s*fixed|&(?!quot;)/i;
-const GONE_TAGS = /<(script|style|iframe|object|embed|template|noscript|svg|math)\b[\s\S]*?<\/\1\s*>/gi;
-const TAG = /<!--[\s\S]*?-->|<(\/?)([a-z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|</gi, ATTR = /([^\s"'<>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g;
-const attrsOf = (text)=>[
-        ...text.matchAll(ATTR)
-    ].map(([, k, v = ''])=>[
-            k.toLowerCase(),
-            v.replace(/^["']|["']$/g, '').trim()
-        ]).filter(([k, v])=>OK_ATTRS.has(k) && !([
-            'href',
-            'src'
-        ].includes(k) && !OK_LINK.test(v)) && !(k === 'src' && /^(https?:)?\/\//i.test(v) && !webUrl(v.replace(/^\/\//, 'https://').replace(/&amp;/g, '&'))) && !(k === 'style' && BAD_STYLE.test(v))).map(([k, v])=>` ${k}="${v.replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`).join('');
-const strip = (html)=>html.replace(GONE_TAGS, '').replace(TAG, (m, end, tag, attrs)=>!tag ? m === '<' ? '&lt;' : '' : !OK_TAGS.has(tag.toLowerCase()) ? '' : end ? `</${tag.toLowerCase()}>` : `<${tag.toLowerCase()}${attrsOf(attrs)}>`);
-export function cleanHtml(input) {
-    let html = String(input ?? '').replace(/[⟦⟧]/g, '').replace(/https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?=\/images\/)/gi, '').replace(VIDEO, '⟦$1/$2⟧'), before;
-    do {
-        before = html;
-        html = strip(html);
-    }while (html !== before)
-    return html.replace(/⟦(www\.youtube\.com\/embed|player\.vimeo\.com\/video)\/([\w-]+)⟧/g, '<iframe src="https://$1/$2" width="640" height="360" allowfullscreen></iframe>');
-}
-export function webUrl(v) {
-    try {
-        const u = new URL(String(v));
-        return /^https?:$/.test(u.protocol) && !isInside(u.hostname) ? u.href : null;
-    } catch  {
-        return null;
-    }
-}
 const localImage = (v)=>/^\/images\/[\w-]+\.(png|jpg|webp)$/.test(String(v));
 export const cleanImages = (list)=>[
         ...new Set((Array.isArray(list) ? list : []).filter((v)=>localImage(v) || webUrl(v)))

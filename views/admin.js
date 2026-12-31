@@ -49,6 +49,7 @@ export async function admin(page) {
     const load = async ()=>{
         list = await get('/api/admin/members');
         draw();
+        dispatchEvent(new Event('members'));
     };
     const act = async (m, body, text)=>{
         await post(`/api/admin/members/${m.id}`, body);

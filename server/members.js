@@ -75,16 +75,21 @@ export function makeMembers(db, now = Date.now) {
         return new Date(from + n * DAY).toISOString();
     };
     const byLogin = (loginId)=>db.list('member').find((m)=>m.loginId === String(loginId ?? '').trim().toLowerCase());
-    function signup({ loginId, name, note }, more = {}) {
+    function check({ loginId, name }) {
         const id = String(loginId ?? '').trim().toLowerCase(), who = String(name ?? '').trim();
         if (!/^[a-z0-9][a-z0-9_-]{3,19}$/.test(id)) throw new AppError('아이디는 영어 소문자와 숫자로 4~20자입니다');
         if (!who || who.length > 30) throw new AppError('이름을 30자 안으로 넣으세요');
         if (byLogin(id)) throw new AppError('이미 쓰는 아이디입니다');
         if (db.list('member').filter((m)=>m.status === 'pending').length >= MAX_PENDING) throw new AppError('지금은 가입 신청이 많아 받을 수 없습니다', 429);
-        return db.put('member', {
+        return {
             loginId: id,
-            name: who,
-            note: String(note ?? '').slice(0, 200),
+            name: who
+        };
+    }
+    function signup(input, more = {}) {
+        return db.put('member', {
+            ...check(input),
+            note: String(input.note ?? '').slice(0, 200),
             admin: false,
             status: 'pending',
             plan: PLANS[0].id,
@@ -157,6 +162,7 @@ export function makeMembers(db, now = Date.now) {
         find: (id)=>db.get('member', id),
         byLogin,
         show,
+        check,
         signup,
         decide,
         remove,

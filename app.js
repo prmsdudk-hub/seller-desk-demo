@@ -294,6 +294,7 @@ async function render() {
         console.error(e);
     }
 }
+addEventListener('members', drawTop);
 await loadMe();
 drawPlan();
 document.getElementById('app').append(h('header.top', burger, h('a.logo', {

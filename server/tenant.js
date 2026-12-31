@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { openDb } from './db.js';
 import { makeVault } from './accounts.js';
 import { makeRunner } from './jobs.js';
-import { makeRoutes, ensureToken, imageEditor } from './api.js';
+import { makeRoutes, ensureToken, newToken, imageEditor } from './api.js';
 import { translateNext } from './aiwork.js';
 import { purgeTrash } from './products.js';
 import { syncMail } from './mail.js';
 import { STARTER, saveMany } from './lists.js';
-export function openTenant({ dir, box, sealAll = false, adapters, version, wrapToken = (t)=>t, seed, fetch: go = fetch }) {
+export function openTenant({ dir, box, sealAll = false, adapters, version, wrapToken = (t)=>t, seed, imageLimit, fetch: go = fetch }) {
     mkdirSync(dir, {
         recursive: true
     });
@@ -40,6 +40,7 @@ export function openTenant({ dir, box, sealAll = false, adapters, version, wrapT
     }), translateOne = imageEditor({
         vault,
         imageDir,
+        imageLimit,
         f: marketFetch
     });
     runner.recover();
@@ -49,6 +50,7 @@ export function openTenant({ dir, box, sealAll = false, adapters, version, wrapT
         vault,
         runner,
         token,
+        newToken: ()=>newToken(db),
         imageDir,
         routes: makeRoutes({
             db,
@@ -57,6 +59,7 @@ export function openTenant({ dir, box, sealAll = false, adapters, version, wrapT
             runner,
             token,
             imageDir,
+            imageLimit,
             version,
             fetch: marketFetch
         }),
@@ -88,6 +91,12 @@ const TICK = 5000, EVERY = {
     trash: 36e5
 };
 export function keepBeating(list) {
-    const timers = Object.entries(EVERY).map(([what, ms])=>setInterval(()=>list().forEach((t)=>Promise.resolve().then(t.beats[what]).catch((e)=>console.error('뒤에서 하던 일 오류', e.stack))), ms));
+    const timers = Object.entries(EVERY).map(([what, ms])=>setInterval(()=>{
+            try {
+                list().forEach((t)=>Promise.resolve().then(t.beats[what]).catch((e)=>console.error('뒤에서 하던 일 오류', e.stack)));
+            } catch (e) {
+                console.error('자리를 열지 못했습니다', e.stack);
+            }
+        }, ms));
     return ()=>timers.forEach(clearInterval);
 }
