@@ -261,7 +261,7 @@ const linkButtons = (a, done)=>a.values.refreshToken ? [
         btn('연결 해제', ()=>unlink(a, done), 'red')
     ] : btn('카페24 연결', ()=>connectModal(a, done), 'primary');
 async function unlink(a, done) {
-    if (!await ask('연결 정보를 이 PC에서 바로 지웁니다. 다시 쓰려면 카페24에서 다시 동의해야 합니다.', {
+    if (!await ask('저장한 연결 정보를 바로 지웁니다. 다시 쓰려면 카페24에서 다시 동의해야 합니다.', {
         ok: '연결 해제',
         cls: 'red-f'
     })) return;
@@ -274,7 +274,7 @@ async function unlink(a, done) {
 }
 async function connectModal(a, done) {
     const { url } = await post(`/api/accounts/${a.id}/connect`), back = h('input.grow', {
-        placeholder: 'http://localhost:4610/?code=…&state=…',
+        placeholder: `${location.origin}/?code=…&state=…`,
         autocomplete: 'off',
         'aria-label': '돌아온 주소'
     });

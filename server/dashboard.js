@@ -17,6 +17,16 @@ const count = (keys, rows)=>{
         ...m.values()
     ];
 };
+function visitChart(db, axis) {
+    const days = new Map(db.list('visitDay').map((d)=>[
+            d.id,
+            d.markets
+        ]));
+    return Object.fromEntries(LIST_MARKETS.map((m)=>[
+            m,
+            axis.map((d)=>days.get(d)?.[m] ?? 0)
+        ]));
+}
 export function dashboard(db, q = {}) {
     const today = localDay(Date.now()), to = q.to || today, from = q.from || localDay(Date.now() - 29 * DAY), axis = days(from, to), inRange = (d)=>d >= from && d <= to;
     const orders = db.list('order').map((o)=>view(o)), dated = orders.filter((o)=>inRange(localDay(o.paidAt))), alive = dated.filter((o)=>o.status !== 'cancel' && o.status !== 'return'), gone = dated.filter((o)=>o.status === 'cancel' || o.status === 'return');
@@ -49,6 +59,7 @@ export function dashboard(db, q = {}) {
             products: products.length
         },
         charts: {
+            visit: db.get('setting', 'visit') ? visitChart(db, axis) : null,
             collect: Object.fromEntries([
                 'taobao',
                 'amazon',

@@ -1,4 +1,6 @@
-import { h, fill, btn, get, post, put, toast, ask, field, head, tabs, empty, num, time, icon } from '../ui.js';
+import { h, fill, btn, get, post, put, toast, ask, field, head, tabs, empty, num, day, time, icon, SRC } from '../ui.js';
+import { me, isSite, loadMe } from '../session.js';
+import { logout } from './auth.js';
 const FRESH = 180e3;
 export async function notifications(page) {
     let tab = 'all', list = [];
@@ -125,7 +127,38 @@ export async function pc(page) {
     })), box);
     await load();
 }
+async function subscribe(page) {
+    const m = me.member, names = Object.fromEntries(Object.entries(SRC).map(([k, v])=>[
+            k,
+            v[2]
+        ]));
+    const pick = (p)=>async ()=>{
+            if (!await ask(`${p.name} 요금제를 신청할까요?\n여기서는 돈이 나가지 않습니다. 관리자가 확인한 뒤 이용 기간을 늘려 줍니다.`, {
+                ok: '신청'
+            })) return;
+            await post('/api/plan', {
+                plan: p.id
+            });
+            await loadMe();
+            toast('✓ 신청했습니다. 관리자가 확인하면 기간이 늘어납니다');
+            fill(page);
+            await subscribe(page);
+        };
+    const lines = (p)=>[
+            `${p.sources.map((s)=>names[s]).join('·')} 수집`,
+            p.images ? '수집할 때 이미지 자동 번역 (하루 100개 상품)' : '이미지 자동 번역 없음',
+            '마켓 등록·주문·문의 관리',
+            'AI 상품명·옵션명·검수',
+            '키워드 분석·스카우트'
+        ];
+    page.append(head('요금제·구독', '처음 가입하면 3일 무료 체험을 한 번 쓸 수 있습니다. 이 화면에서는 결제하지 않습니다.'), h('div.card.row', h('div.grow', h('h3', m.admin ? '관리자 계정' : `현재 구독 · ${m.planName}`), h('p.muted', m.admin ? '기간 제한 없이 모든 기능을 씁니다' : m.open ? `${day(m.until)}까지 쓸 수 있습니다` : '이용 기간이 끝났습니다. 아래에서 요금제를 신청해 주세요')), m.wantPlan && h('span.badge.y', `${me.plans.find((p)=>p.id === m.wantPlan)?.name} 신청함 · 확인 기다리는 중`)), h('div.plans', me.plans.map((p)=>h('div.card.col', {
+            class: p.best ? 'best' : ''
+        }, h('h2', p.name), h('strong', `${num(p.price)}원`, h('small', ' / 월')), m.admin ? null : btn(m.wantPlan === p.id ? '신청함' : '이 요금제 신청', pick(p), p.best ? 'primary' : '', {
+            disabled: m.wantPlan === p.id
+        }), h('ul', lines(p).map((l)=>h('li', l)))))));
+}
 export async function plan(page) {
+    if (isSite()) return subscribe(page);
     const [d, groups, accounts, mails] = await Promise.all([
         get('/api/dashboard'),
         get('/api/groups'),
@@ -140,11 +173,11 @@ export async function plan(page) {
     }, h('li', 'AI 번역·상품명·검수·사진: OpenAI API 사용료'), h('li', '메시지 발송: 솔라피 문자 요금'), h('li', '네이버 검색광고·네이버 쇼핑 검색·환율·통관부호 조회: 무료 (하루 호출 한도 있음)'))));
 }
 export async function profile(page) {
-    const [me, k] = await Promise.all([
+    const [mine, k] = await Promise.all([
         get('/api/settings/profile'),
         get('/api/keys')
     ]), values = {}, groups = Map.groupBy(k.fields, (f)=>f.group), name = h('input', {
-        value: me.name ?? '',
+        value: mine.name ?? '',
         maxlength: 30
     });
     const box = (f)=>field(f.label, h('input', {
@@ -157,12 +190,12 @@ export async function profile(page) {
                 values[f.key] = e.target.value;
             }
         }));
-    page.append(head('내 정보', '이름과 연결 키는 이 PC에만 저장됩니다.'), h('div.card.col', field('이름 (화면 인사말)', name), h('div', btn('저장', async ()=>{
+    page.append(head('내 정보', isSite() ? `아이디 ${me.member.loginId} · 자료는 회원마다 따로 잠가서 저장합니다.` : '이름과 연결 키는 이 PC에만 저장됩니다.', isSite() && !me.demo && btn('로그아웃', logout)), h('div.card.col', field('이름 (화면 인사말)', name), h('div', btn('저장', async ()=>{
         await put('/api/settings/profile', {
             name: name.value.trim()
         });
         toast('✓ 저장했습니다');
-    }, 'primary'))), h('div.card.col', h('h2', '연결 키'), h('p.muted', '필요한 기능의 키만 넣으면 됩니다. 비밀값은 이 PC에서만 풀리게 잠가서 저장하고 다시 보여 주지 않습니다.'), [
+    }, 'primary'))), h('div.card.col', h('h2', '연결 키'), h('p.muted', '필요한 기능의 키만 넣으면 됩니다. 비밀값은 잠가서 저장하고 다시 보여 주지 않습니다.'), [
         ...groups
     ].map(([g, fields])=>h('fieldset', {
             style: 'border:1px solid var(--line);border-radius:10px;padding:14px'

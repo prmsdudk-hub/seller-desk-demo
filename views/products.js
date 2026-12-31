@@ -1,3 +1,4 @@
+import { isSite } from '../session.js';
 import { h, fill, btn, icon, get, post, patch, put, qs, toast, modal, ask, select, field, check, seg, head, empty, picker, inline, won, num, day, time, mk, SRC, MK, mkName, saveExcel, table, radios, loading } from '../ui.js';
 import { marginCalculator, jobStatus, categoryInput, cutout, needAccount } from '../parts.js';
 import { resync, resyncStatus } from './product_resync.js';
@@ -37,6 +38,8 @@ const DEFAULTS = {
     busy: '',
     source: '',
     reg: '',
+    visitBy: '',
+    visits: '',
     catBy: 'own',
     priceMarket: 'coupang',
     page: 1,
@@ -203,6 +206,9 @@ export async function products(page) {
             '배송비',
             ...state.detail ? [
                 '마켓',
+                ...isSite() ? [
+                    '유입수'
+                ] : [],
                 '판매가',
                 '할인',
                 '수수료',
@@ -316,6 +322,7 @@ function productRow(p, i, ctx, pick, data) {
     const sale = (m)=>price(m) ? inline(won(price(m).salePrice), price(m).salePrice, (v)=>allOptions('판매가', 'saleOverride', v), '모든 옵션의 판매가를 바꿉니다. 비우면 자동 계산') : '—';
     const market = state.detail ? [
         h('td', lines(MARKETS, (m)=>mk(m))),
+        isSite() && h('td.r', lines(MARKETS, (m)=>p.visits ? num(p.visits[m] ?? 0) : '—')),
         h('td.r', lines(MARKETS, sale)),
         h('td.r', lines(MARKETS, (m)=>price(m) ? price(m).discountWon ? won(price(m).discountWon) : '0%' : '—')),
         h('td.r', lines(MARKETS, (m)=>({
@@ -726,7 +733,35 @@ function filterCard(d, search, ctx, reset, info) {
             'ali',
             '알리'
         ]
-    ], d.source, set('source'))), h('div.hr'), h('div.row', h('span.lab', '기능 적용'), T('금지키워드 상품조회', ()=>banSearch(ctx), 'primary', 'search'), T('제거키워드 적용', ()=>wordScope(ctx, 'applyRemove'), '', 'trash'), T('변환단어 적용', ()=>wordScope(ctx, 'applyConvert'), '', 'sync'), T('금지키워드 상품삭제', ()=>banDelete(ctx), '', 'shield'), T('상품명 길이 변경', ()=>nameLength(ctx), '', 'edit'), T('중복단어 제거', ()=>ctx.run('dedupeWords'), '', 'copy'), T('상품명 키워드 추가', ()=>addWord(ctx), '', 'plus'), T('단어 변환', ()=>replaceWord(ctx), '', 'edit'), T('특수문자 제거', ()=>ctx.run('stripSpecial'), '', 'star'), T('상품명 섞기', ()=>shuffleNames(ctx), '', 'sync'), T('배송비 설정', ()=>simple(ctx, '배송비 일괄 설정', '기본 배송비 (원)', 'number', (v)=>[
+    ], d.source, set('source')), isSite() && [
+        sep(),
+        h('span.lab', '📈 유입수'),
+        h('input', {
+            type: 'number',
+            min: 0,
+            value: d.visits,
+            placeholder: '본 횟수',
+            style: 'max-width:110px',
+            'aria-label': '유입수',
+            oninput: (e)=>{
+                d.visits = e.target.value;
+            }
+        }),
+        seg([
+            [
+                '',
+                '전체'
+            ],
+            [
+                'under',
+                '미만'
+            ],
+            [
+                'over',
+                '이상'
+            ]
+        ], d.visitBy, set('visitBy'))
+    ]), h('div.hr'), h('div.row', h('span.lab', '기능 적용'), T('금지키워드 상품조회', ()=>banSearch(ctx), 'primary', 'search'), T('제거키워드 적용', ()=>wordScope(ctx, 'applyRemove'), '', 'trash'), T('변환단어 적용', ()=>wordScope(ctx, 'applyConvert'), '', 'sync'), T('금지키워드 상품삭제', ()=>banDelete(ctx), '', 'shield'), T('상품명 길이 변경', ()=>nameLength(ctx), '', 'edit'), T('중복단어 제거', ()=>ctx.run('dedupeWords'), '', 'copy'), T('상품명 키워드 추가', ()=>addWord(ctx), '', 'plus'), T('단어 변환', ()=>replaceWord(ctx), '', 'edit'), T('특수문자 제거', ()=>ctx.run('stripSpecial'), '', 'star'), T('상품명 섞기', ()=>shuffleNames(ctx), '', 'sync'), T('배송비 설정', ()=>simple(ctx, '배송비 일괄 설정', '기본 배송비 (원)', 'number', (v)=>[
                 'shipping',
                 {
                     fee: v

@@ -3,6 +3,7 @@ import { viewer, shipFee, SOURCES } from './products.js';
 import { applyOptionLimit } from '../core/options.js';
 import { ESM_SITES } from '../core/price.js';
 import { limitLength } from '../core/words.js';
+import { pixelTag } from './visits.js';
 const SMART_NAME_MAX = 49, MIN_NAME = 10;
 const ORIGIN = {
     taobao: '중국',
@@ -113,14 +114,15 @@ function optionTable(options, cols) {
     }, (_, i)=>`<tr>${cells.slice(i * cols, (i + 1) * cols).join('')}</tr>`).join('');
     return `<h3 style="text-align:center">옵션 안내</h3><table style="width:100%;border-collapse:collapse">${rows}</table>`;
 }
-function detail(db, p, options, t) {
-    const page = pickDefault(db.list('pageTpl')), origin = ORIGIN[p.source] || '-';
+function detail(db, p, options, t, market) {
+    const page = pickDefault(db.list('pageTpl')), origin = ORIGIN[p.source] || '-', visit = db.get('setting', 'visit');
     return [
         page?.topOn !== false && page?.top,
         t.optionTable && optionTable(options, t.tableCols),
         p.detailHtml,
         page?.bottomOn !== false && page?.bottom,
-        t.originBottom && `<p style="text-align:center">원산지 : ${origin}</p>`
+        t.originBottom && `<p style="text-align:center">원산지 : ${origin}</p>`,
+        visit?.base && pixelTag(visit.base, p.id, market)
     ].filter(Boolean).join('\n');
 }
 function smartName(p, options, t) {
@@ -276,7 +278,7 @@ function listingOf(db, { p, group, gi, t, policy, seller, address, market }) {
         tags: market === 'coupang' ? p.tagsCoupang : p.tagsSmart,
         categoryId: categoryFor(db, p, market),
         images: p.images,
-        detailHtml: detail(db, p, group, t),
+        detailHtml: detail(db, p, group, t, market),
         listPrice: base.listPrice,
         salePrice: base.salePrice,
         discountWon: base.discountWon,

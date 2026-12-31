@@ -13,27 +13,27 @@ const TYPES = {
     '.webp': 'image/webp'
 };
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data: blob:; frame-src 'self' https://www.youtube.com https://player.vimeo.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
-const HEADERS = {
+export const HEADERS = {
     'content-security-policy': CSP,
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'cache-control': 'no-store'
 };
-const JSON_TYPE = 'application/json; charset=utf-8', MAX_BODY = 40e6;
+export const JSON_TYPE = 'application/json; charset=utf-8', MAX_BODY = 40e6;
 export const route = (method, path, fn)=>[
         method,
         new RegExp('^' + path.replace(/:\w+/g, '([^/]+)') + '$'),
         fn
     ];
-const sameText = (a, b)=>{
+export const sameText = (a, b)=>{
     const x = Buffer.from(String(a ?? '')), y = Buffer.from(String(b));
     return x.length === y.length && timingSafeEqual(x, y);
 };
-async function readBody(req) {
+export async function readBody(req, max = MAX_BODY) {
     const parts = [];
     let size = 0;
     for await (const c of req){
-        if ((size += c.length) > MAX_BODY) throw new AppError('보낸 자료가 너무 큽니다', 413);
+        if ((size += c.length) > max) throw new AppError('보낸 자료가 너무 큽니다', 413);
         parts.push(c);
     }
     const buf = Buffer.concat(parts);
@@ -44,7 +44,7 @@ async function readBody(req) {
         throw new AppError('자료 모양이 올바르지 않습니다');
     }
 }
-async function sendFile(roots, path, res) {
+export async function sendFile(roots, path, res) {
     const hit = Object.keys(roots).filter((r)=>path.startsWith(r)).sort((a, b)=>b.length - a.length)[0];
     const full = join(roots[hit], normalize(decodeURIComponent(path.slice(hit.length)) || 'index.html')), type = TYPES[extname(full)];
     if (!full.startsWith(roots[hit] + sep) || !type) throw new AppError('없는 파일입니다', 404);
@@ -56,7 +56,7 @@ async function sendFile(roots, path, res) {
         'content-type': type
     }).end(data);
 }
-function sendResult(r, res) {
+export function sendResult(r, res) {
     if (!r?.file) return res.writeHead(200, {
         ...HEADERS,
         'content-type': JSON_TYPE

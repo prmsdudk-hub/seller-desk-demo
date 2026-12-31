@@ -195,8 +195,8 @@ export const MARKET_FIELDS = Object.fromEntries(Object.entries(LIST).map(([id, {
         id,
         {
             fields,
-            sellers: ()=>[
-                    'demo'
+            sellers: (c)=>[
+                    Object.values(c)[0]
                 ],
             ...sites && {
                 sites: ()=>sites

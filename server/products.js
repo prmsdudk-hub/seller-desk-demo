@@ -407,11 +407,15 @@ function priceOption(o, p, tpl, policy, market) {
         shipCut
     };
 }
+const visitsOf = (db)=>db.get('setting', 'visit') ? new Map(db.list('visitProduct').map((v)=>[
+            v.id,
+            v.markets
+        ])) : null;
 export function viewer(db) {
     const tpls = db.list('marginTpl'), policies = db.list('shipPolicy'), groups = new Map(db.list('group').map((g)=>[
             g.id,
             g.name
-        ]));
+        ])), visits = visitsOf(db);
     return (p, withOptions = false)=>{
         const tpl = byDefault(tpls, p.marginTplId) ?? DEFAULT_MARGIN_TEMPLATE, policy = byDefault(policies, p.shipPolicyId), live = p.options.filter((o)=>!o.excluded);
         const costs = live.map((o)=>o.costOverride ?? costKrw(o.price, p.currency, tpl)), low = minOption(p.options);
@@ -426,6 +430,7 @@ export function viewer(db) {
             price: low?.price ?? 0,
             ship: shipFee(policy, p),
             groupName: groups.get(p.groupId) ?? '',
+            visits: visits && (visits.get(p.id) ?? {}),
             policyName: policy?.name ?? '',
             marginName: tpl.name ?? '',
             stock: live.length ? Math.min(...live.map((o)=>o.stockOverride ?? o.stock)) : 0,
@@ -481,6 +486,10 @@ export function search(db, q = {}) {
         ]) : []);
     const inAccount = (p, id)=>Object.values(p.markets).flat().some((e)=>e.accountId === id), categoryOf = (p)=>q.catBy === 'naver' ? String(p.marketCategory?.smartstore || numbers.get(p.category) || '') : p.category;
     let rows = db.list('product').filter((p)=>(!terms.length || terms.some((t)=>by(p).toLowerCase().includes(t))) && (!q.source || p.source === q.source) && (!q.groups?.length || q.groups.includes(p.groupId)) && yes(q.reviewed, p.reviewed) && yes(q.locked, p.locked) && (q.aiImage === 'partial' ? p.aiFailed > 0 : yes(q.aiImage, p.aiImage)) && !(q.busy === 'no' && busy.has(p.id)) && yes(q.translated, p.translated) && (!q.category || categoryOf(p).includes(q.category)) && (!ai.length || ai.some((x)=>x === 'none' ? !p.aiReview : p.aiReview?.flags?.includes(x))) && reg.every(([id, want])=>inAccount(p, id) === (want === 'yes')) && (!q.from || localDay(dateOf(p)) >= q.from) && (!q.to || dateOf(p) && localDay(dateOf(p)) <= q.to) && (!q.registered || (q.market ? Boolean(p.markets[q.market]?.length) : registered(p)) === (q.registered === 'yes')));
+    if (q.visitBy) {
+        const seen = visitsOf(db), want = Number(q.visits) || 0, total = (p)=>q.market && q.market !== 'esm' ? seen?.get(p.id)?.[q.market] ?? 0 : Object.values(seen?.get(p.id) ?? {}).reduce((a, b)=>a + b, 0);
+        rows = rows.filter((p)=>(q.market ? p.markets[q.market]?.length : registered(p)) && (q.visitBy === 'under' ? total(p) < want : total(p) >= want));
+    }
     if (q.priceBy) rows = rows.filter((p)=>{
         const v = view(p), n = q.priceBy === 'cost' ? v.cost : v.prices?.[q.priceMarket || 'coupang']?.[q.priceBy === 'profit' ? 'profit' : 'salePrice'] ?? 0;
         return (!q.min || n >= +q.min) && (!q.max || n <= +q.max);

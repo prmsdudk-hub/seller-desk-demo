@@ -1,4 +1,6 @@
-import { h, fill, icon, get, post, toast, loading, mk, SRC, modal, ask } from './ui.js';
+import { h, fill, icon, get, post, toast, loading, mk, SRC, modal, ask, day } from './ui.js';
+import { me, loadMe, isSite, usable } from './session.js';
+import { openNotices } from './views/notices.js';
 const MENU = [
     [
         'dashboard',
@@ -98,7 +100,19 @@ const MENU = [
         'user'
     ]
 ];
+const NOTICES = [
+    'notices',
+    '공지사항',
+    'bell'
+], ADMIN = [
+    'admin',
+    '회원 관리',
+    'user'
+];
 const VIEWS = {
+    admin: './views/admin.js',
+    auth: './views/auth.js',
+    notices: './views/notices.js',
     dashboard: './views/dashboard.js',
     collect: './views/collect.js',
     products: './views/products.js',
@@ -165,11 +179,21 @@ function link(path, label, ic) {
 }
 function drawMenu() {
     const top = nav.scrollTop;
+    const menu = usable() ? [
+        ...MENU,
+        ...isSite() ? [
+            NOTICES
+        ] : [],
+        ...me.member?.admin ? [
+            null,
+            ADMIN
+        ] : []
+    ] : MENU.filter((m)=>m?.[0] === 'plan');
     fill(nav, h('div.head', h('span', '셀러 어드민'), h('button', {
         type: 'button',
         'aria-label': '메뉴 접기',
         onclick: ()=>document.body.classList.toggle('mini')
-    }, icon('side', 20))), MENU.map((m)=>{
+    }, icon('side', 20))), menu.map((m)=>{
         if (!m) return h('hr');
         const [id, label, ic, sub] = m;
         if (!sub) return link(id, label, icon(ic));
@@ -195,7 +219,7 @@ function codeSearch() {
         placeholder: '상품코드 (여러 개 가능)',
         'aria-label': '상품코드'
     });
-    return h('div.foot', h('form', {
+    return h('div.foot', planBox, h('form', {
         onsubmit: async (e)=>{
             e.preventDefault();
             try {
@@ -221,7 +245,20 @@ function codeSearch() {
         }
     }, input, h('button.btn.navy', '검색')), h('p', '코드로 원본 페이지 열기 + 자동 잠금 · 여러 개는 쉼표/띄어쓰기'));
 }
+const planBox = h('div');
+function drawPlan() {
+    const m = me.member;
+    document.body.classList.toggle('closed', !usable());
+    fill(planBox, m?.status === 'active' && h('a.usage', {
+        href: m.admin ? '#admin' : '#plan'
+    }, h('b', '이용 현황'), h('span.badge.b', m.admin ? '관리자' : m.planName), h('small', m.admin ? `승인·신청 대기 ${me.waiting}건` : m.open ? `${day(m.until)}까지` : '기간이 끝났습니다')));
+}
 async function drawTop() {
+    if (!usable()) return;
+    if (isSite()) {
+        await loadMe().catch(()=>{});
+        drawPlan();
+    }
     try {
         const [c, n, p] = await Promise.all([
             get('/api/connection'),
@@ -245,9 +282,7 @@ async function render() {
     drawMenu();
     fill(main, loading());
     try {
-        const view = await import(VIEWS[id] ?? VIEWS.dashboard);
-        const page = h('div');
-        const show = view[id] ?? view.default;
+        const open = usable() ? id : me.member?.status === 'active' ? 'plan' : 'auth', view = await import(VIEWS[open] ?? VIEWS.dashboard), page = h('div'), show = view[open] ?? view.default;
         if (!show) throw new Error('없는 화면입니다. 왼쪽 메뉴에서 골라 주세요.');
         const done = await show(page, ...rest);
         if (mine !== turn) return done?.();
@@ -259,6 +294,8 @@ async function render() {
         console.error(e);
     }
 }
+await loadMe();
+drawPlan();
 document.getElementById('app').append(h('header.top', burger, h('a.logo', {
     href: '#dashboard'
 }, '셀러데스크'), extension, h('a.pill', {
@@ -302,3 +339,4 @@ addEventListener('hashchange', async ()=>{
 render();
 drawTop();
 setInterval(drawTop, 30000);
+if (isSite() && usable()) openNotices().catch((e)=>console.error(e));

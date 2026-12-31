@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-export function openDb(path, now = ()=>new Date().toISOString()) {
+export function openDb(path, now = ()=>new Date().toISOString(), box = null) {
     const db = new DatabaseSync(path);
     db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
     CREATE TABLE IF NOT EXISTS docs(kind TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(kind,id));
@@ -14,7 +14,7 @@ export function openDb(path, now = ()=>new Date().toISOString()) {
         clear: db.prepare('DELETE FROM docs WHERE kind=?'),
         count: db.prepare('SELECT COUNT(*) n FROM docs WHERE kind=?')
     };
-    const read = (row)=>row ? JSON.parse(row.data) : null;
+    const read = (row)=>row ? JSON.parse(box ? box.open(row.data) : row.data) : null;
     const store = {
         now,
         list: (kind)=>q.all.all(kind).map(read),
@@ -27,7 +27,8 @@ export function openDb(path, now = ()=>new Date().toISOString()) {
                 createdAt: doc.createdAt ?? now(),
                 updatedAt: now()
             };
-            q.put.run(kind, saved.id, kind, JSON.stringify(saved));
+            const text = JSON.stringify(saved);
+            q.put.run(kind, saved.id, kind, box ? box.seal(text) : text);
             return saved;
         },
         patch (kind, id, changes) {

@@ -1,6 +1,7 @@
 import { h, fill, btn, get, post, patch, put, qs, toast, modal, ask, select, field, check, seg, head, tabs, empty, picker, inline, won, num, time, day, ago, mk, MK, mkName, table, radios, saveExcel, readExcel } from '../ui.js';
 import { marginCalculator, resultModal } from '../parts.js';
 import { COURIERS } from '../couriers.js';
+import { me } from '../session.js';
 const TABS = [
     [
         'new',
@@ -610,6 +611,13 @@ async function orderList(box, tab, env) {
         toggle.classList.toggle('on', state.editTracking);
         await load();
     }, state.editTracking ? 'on' : '');
+    const collectSourcing = async ()=>{
+        const { results } = await post('/api/orders/sourcing', {
+            ids: ids()
+        });
+        await load();
+        resultModal('소싱처 송장수집 결과', results);
+    };
     const fromSourcing = async ()=>{
         const l = chosen().filter((o)=>o.piSourcingTracking);
         if (!l.length) throw new Error('소싱송장을 적은 주문이 없습니다');
@@ -690,7 +698,7 @@ async function orderList(box, tab, env) {
         };
         if (!Object.keys(c).length) throw new Error('택배사나 송장번호를 넣으세요');
         return mass(c);
-    }), btn('소싱송장 적용', fromSourcing), btn('배대지 송장 불러오기 (엑셀)', fromFile), toggle, late && btn('고친 송장 마켓에 보내기', act('updateTracking', '송장 수정')), h('i.sep'), h('span.lab', '진행상태'), select([
+    }), me.sourcing && btn('소싱처 송장수집', collectSourcing), btn('소싱송장 적용', fromSourcing), btn('배대지 송장 불러오기 (엑셀)', fromFile), toggle, late && btn('고친 송장 마켓에 보내기', act('updateTracking', '송장 수정')), h('i.sep'), h('span.lab', '진행상태'), select([
         [
             '',
             '선택'
